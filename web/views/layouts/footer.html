@@ -1,0 +1,9 @@
+{{ if .Site.ICP }}
+<div class="footer">
+    <p>© Copyright {{.Site.Copyright}} <a class="link" href="https://beian.miit.gov.cn">{{.Site.ICP}}</a> 
+        {{ if .Site.ISF }}
+        <a class="link" href="https://beian.mps.gov.cn">{{.Site.ISF}}</a>
+        {{ end }}
+    </p>
+</div>
+{{ end }}

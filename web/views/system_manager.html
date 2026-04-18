@@ -1,0 +1,378 @@
+<article class="markdown-body">
+    <h2>⚙️ 系统管理</h2>
+
+    <div class="panel panel-default system-config-card">
+        <div class="panel-heading">
+            <h3 class="panel-title">全局配置</h3>
+        </div>
+        <div class="panel-body">
+            <form id="systemConfigForm">
+                <div class="form-group config-item">
+                    <label class="config-label">
+                        <input type="checkbox" id="disableRegister" name="disableRegister" class="custom-checkbox">
+                        <span class="label-text">禁止新用户注册</span>
+                    </label>
+                    <p class="help-block">勾选后，前台将隐藏注册入口，且注册接口将返回错误。</p>
+                </div>
+
+                <hr class="divider">
+
+                <div class="form-group config-item">
+                    <label class="config-label main-label">禁止登录的角色</label>
+                    
+                    <div id="rolesContainer" class="roles-grid">
+                        <p class="text-muted"><i class="fa fa-spinner fa-spin"></i> 加载中...</p>
+                    </div>
+                    
+                    <p class="help-block text-warning">
+                        <i class="fa fa-exclamation-triangle"></i>
+                        <strong>注意：</strong> 超级管理员 (super_admin) 无法被禁止登录，即使勾选也会被自动忽略。
+                    </p>
+                </div>
+
+                <hr class="divider">
+
+                <div class="form-group config-item">
+                    <label class="config-label main-label">默认角色设置</label>
+                    
+                    <div class="default-roles-container">
+                        <div class="form-group">
+                            <label for="defaultRoleRegister">用户注册时的默认角色</label>
+                            <select id="defaultRoleRegister" class="form-control">
+                                <option value="">加载中...</option>
+                            </select>
+                            <p class="help-block">新用户自行注册时分配的角色</p>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="defaultRoleAdmin">管理员创建用户时的默认角色</label>
+                            <select id="defaultRoleAdmin" class="form-control">
+                                <option value="">加载中...</option>
+                            </select>
+                            <p class="help-block">管理员在后台创建新用户时，如未指定角色则使用此角色</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-actions">
+                    <button type="button" id="saveBtn" onclick="saveSystemConfig()" class="btn btn-primary btn-save">
+                        <i class="fa fa-save"></i> 保存配置
+                    </button>
+                    <span id="saveStatus" class="save-status"></span>
+                </div>
+            </form>
+        </div>
+    </div>
+</article>
+
+<style>
+    .system-config-card {
+        border: none;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+        border-radius: 8px;
+        overflow: hidden;
+        margin-top: 20px;
+        background: #fff;
+    }
+
+    .system-config-card .panel-heading {
+        background-color: #f8f9fa;
+        border-bottom: 1px solid #eee;
+        padding: 15px 20px;
+    }
+
+    .system-config-card .panel-title {
+        font-size: 16px;
+        font-weight: 600;
+        color: #333;
+        margin: 0;
+    }
+
+    .system-config-card .panel-body {
+        padding: 25px;
+    }
+
+    .config-item {
+        margin-bottom: 25px;
+    }
+
+    .config-label {
+        display: flex;
+        align-items: center;
+        font-weight: 500;
+        font-size: 15px;
+        cursor: pointer;
+        margin-bottom: 8px;
+    }
+
+    .main-label {
+        font-size: 16px;
+        font-weight: 600;
+        color: #2c3e50;
+        margin-bottom: 12px;
+        display: block;
+    }
+
+    .label-text {
+        margin-left: 8px;
+    }
+
+    .custom-checkbox {
+        width: 18px;
+        height: 18px;
+        cursor: pointer;
+    }
+
+    .help-block {
+        font-size: 13px;
+        color: #777;
+        margin-top: 5px;
+        margin-left: 26px;
+    }
+
+    .roles-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+        gap: 10px;
+        background: #fafafa;
+        padding: 15px;
+        border-radius: 6px;
+        border: 1px solid #eee;
+        max-height: 300px;
+        overflow-y: auto;
+    }
+
+    .roles-grid .checkbox {
+        margin: 0;
+        padding: 8px 10px;
+        background: #fff;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        transition: all 0.2s;
+    }
+
+    .roles-grid .checkbox:hover {
+        border-color: #bbb;
+        box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    }
+
+    .roles-grid label {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        margin: 0;
+        font-weight: normal;
+        cursor: pointer;
+    }
+
+    .roles-grid input[type="checkbox"] {
+        margin-right: 8px;
+        margin-top: 0;
+    }
+
+    .roles-grid .checkbox.super-admin-disabled {
+        background-color: #f9f9f9;
+        border-color: #eee;
+        opacity: 0.7;
+    }
+    
+    .roles-grid .checkbox.super-admin-disabled label {
+        cursor: not-allowed;
+        color: #999;
+    }
+
+    .default-roles-container {
+        background: #fafafa;
+        padding: 15px;
+        border-radius: 6px;
+        border: 1px solid #eee;
+    }
+
+    .default-roles-container .form-group {
+        margin-bottom: 20px;
+    }
+
+    .default-roles-container .form-group:last-child {
+        margin-bottom: 0;
+    }
+
+    .default-roles-container label {
+        font-weight: 500;
+        color: #333;
+        margin-bottom: 8px;
+        display: block;
+    }
+
+    .default-roles-container .form-control {
+        max-width: 400px;
+    }
+
+    .default-roles-container .help-block {
+        margin-left: 0;
+        margin-top: 5px;
+    }
+
+    .form-actions {
+        margin-top: 30px;
+        display: flex;
+        align-items: center;
+    }
+
+    .btn-save {
+        padding: 10px 25px;
+        font-size: 14px;
+        border-radius: 4px;
+        transition: background-color 0.2s;
+    }
+
+    .btn-save:hover {
+        background-color: #286090;
+    }
+
+    .save-status {
+        margin-left: 15px;
+        font-size: 14px;
+        font-weight: 500;
+    }
+</style>
+
+<script>
+    let allRoles = [];
+    let currentDisableRoles = [];
+
+    document.addEventListener('DOMContentLoaded', function () {
+        loadSystemConfig();
+    });
+
+    function loadSystemConfig() {
+        const rolesContainer = document.getElementById('rolesContainer');
+        rolesContainer.innerHTML = '<p class="text-muted" style="grid-column: 1/-1; text-align: center;"><i class="fa fa-spinner fa-spin"></i> 加载中...</p>';
+
+        fetch('/api/systems/config', {
+            credentials: 'include'
+        })
+            .then(res => {
+                if (!res.ok) {
+                    throw new Error('Network response was not ok');
+                }
+                return res.json();
+            })
+            .then(data => {
+                if (data.success) {
+                    document.getElementById('disableRegister').checked = data.data.disable_register;
+
+                    currentDisableRoles = data.data.disable_roles || [];
+                    allRoles = data.roles || [];
+
+                    renderRolesCheckboxes();
+                    renderDefaultRoleSelects(data.data);
+                } else {
+                    alert('加载配置失败: ' + data.message);
+                    rolesContainer.innerHTML = '<p class="text-danger" style="grid-column: 1/-1; text-align: center;">加载失败</p>';
+                }
+            })
+            .catch(err => {
+                console.error('Failed to load config', err);
+                alert('网络错误，无法加载配置');
+                rolesContainer.innerHTML = '<p class="text-danger" style="grid-column: 1/-1; text-align: center;">网络错误</p>';
+            });
+    }
+
+    function renderRolesCheckboxes() {
+        const container = document.getElementById('rolesContainer');
+        container.innerHTML = '';
+
+        if (!allRoles || allRoles.length === 0) {
+            container.innerHTML = '<p class="text-muted" style="grid-column: 1/-1; text-align: center;">暂无角色数据，请检查数据库初始化。</p>';
+            return;
+        }
+
+        allRoles.forEach(role => {
+            const isSuperAdmin = role.id === 'super_admin';
+            const isChecked = currentDisableRoles.includes(role.id);
+
+            const div = document.createElement('div');
+            div.className = isSuperAdmin ? 'checkbox super-admin-disabled' : 'checkbox';
+
+            const disabledAttr = isSuperAdmin ? 'disabled' : '';
+            const checkedAttr = (isChecked && !isSuperAdmin) ? 'checked' : '';
+
+            div.innerHTML = `
+                <label>
+                    <input type="checkbox" value="${role.id}" ${checkedAttr} ${disabledAttr}>
+                    <span>${role.name}</span>
+                    ${isSuperAdmin ? '<span class="label label-danger" style="margin-left: 5px; font-size: 10px;">不可禁止</span>' : ''}
+                </label>
+            `;
+            container.appendChild(div);
+        });
+    }
+
+    function renderDefaultRoleSelects(configData) {
+        const registerSelect = document.getElementById('defaultRoleRegister');
+        const adminSelect = document.getElementById('defaultRoleAdmin');
+
+        if (!allRoles || allRoles.length === 0) {
+            registerSelect.innerHTML = '<option value="">无可用角色</option>';
+            adminSelect.innerHTML = '<option value="">无可用角色</option>';
+            return;
+        }
+
+        const optionsHtml = allRoles.map(role => 
+            `<option value="${role.id}">${role.name}</option>`
+        ).join('');
+
+        registerSelect.innerHTML = optionsHtml;
+        adminSelect.innerHTML = optionsHtml;
+
+        registerSelect.value = configData.default_role_register || 'user';
+        adminSelect.value = configData.default_role_admin || 'user';
+    }
+
+    function saveSystemConfig() {
+        const btn = document.getElementById('saveBtn');
+        const statusSpan = document.getElementById('saveStatus');
+
+        btn.disabled = true;
+        statusSpan.innerHTML = '<i class="fa fa-spinner fa-spin"></i> 保存中...';
+        statusSpan.className = 'save-status text-info';
+
+        const disableRegister = document.getElementById('disableRegister').checked;
+
+        const checkboxes = document.querySelectorAll('#rolesContainer input[type="checkbox"]:checked');
+        const disableRoles = Array.from(checkboxes).map(cb => cb.value);
+
+        const defaultRoleRegister = document.getElementById('defaultRoleRegister').value;
+        const defaultRoleAdmin = document.getElementById('defaultRoleAdmin').value;
+
+        fetch('/api/systems/config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({
+                disable_register: disableRegister,
+                disable_roles: disableRoles,
+                default_role_register: defaultRoleRegister,
+                default_role_admin: defaultRoleAdmin
+            })
+        })
+            .then(res => res.json())
+            .then(data => {
+                btn.disabled = false;
+                if (data.success) {
+                    statusSpan.innerHTML = '<i class="fa fa-check"></i> 保存成功';
+                    statusSpan.className = 'save-status text-success';
+                    setTimeout(() => { location.reload(); }, 1000);
+                } else {
+                    statusSpan.innerHTML = '<i class="fa fa-times"></i> 保存失败: ' + data.message;
+                    statusSpan.className = 'save-status text-danger';
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                btn.disabled = false;
+                statusSpan.innerHTML = '<i class="fa fa-times"></i> 网络错误';
+                statusSpan.className = 'save-status text-danger';
+            });
+    }
+</script>

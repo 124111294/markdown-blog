@@ -1,0 +1,36 @@
+<article class="markdown-body">
+    <h1>关于站长</h1>
+
+    <h2>👋 你好！</h2>
+    <p>欢迎来到我的个人博客！我是这个网站的站长。</p>
+
+    <h2>📬 联系方式</h2>
+    <p>如果你有任何问题或建议，欢迎通过以下方式联系我：</p>
+    <ul>
+        {{ if .Site.Contact.Email }}
+        <li><strong>Email</strong>: <a href="mailto:{{.Site.Contact.Email}}">{{.Site.Contact.Email}}</a></li>
+        {{ end }}
+
+        {{ if .Site.Contact.GitHub }}
+        <li><strong>GitHub</strong>: <a href="{{.Site.Contact.GitHub}}" target="_blank" rel="noopener noreferrer">GitHub
+                主页</a></li>
+        {{ end }}
+
+        {{ if .Site.Contact.WeChat }}
+        <li><strong>微信</strong>: {{.Site.Contact.WeChat}}</li>
+        {{ end }}
+
+        {{ if .Site.Contact.QQ }}
+        <li><strong>QQ</strong>: {{.Site.Contact.QQ}}</li>
+        {{ end }}
+    </ul>
+
+    <h2>🙏 致谢</h2>
+    <p>感谢所有访问者和支持者，你们的关注是我持续更新的动力！</p>
+
+    <hr>
+
+    <blockquote>
+        <p>"学无止境，精益求精" —— 与君共勉</p>
+    </blockquote>
+</article>

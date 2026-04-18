@@ -1,0 +1,383 @@
+<article class="markdown-body">
+    <h2>👥 用户管理</h2>
+    <p class="text-muted">管理系统所有账号。</p>
+
+    <div style="margin-top: 20px;">
+        <button onclick="loadUsers()" class="btn btn-primary"><i class="fa fa-refresh"></i> 刷新列表</button>
+
+        {{/* 优化点1: 只有拥有创建用户权限才显示"新增用户"按钮 */}}
+        {{ if .HasPermissionUserCreate }}
+        <button onclick="showAddUserModal()" class="btn btn-success" style="margin-left: 10px;"><i
+                class="fa fa-plus"></i> 新增用户</button>
+        {{ end }}
+
+        <table class="table table-striped" style="margin-top: 15px;">
+            <thead>
+                <tr>
+                    <th>用户名</th>
+                    <th>角色</th>
+                    <th>创建时间</th>
+                    {{/* 优化点2: 如果拥有更新或删除权限，则显示操作列 */}}
+                    {{ if or .HasPermissionUserUpdate .HasPermissionUserDelete }}
+                    <th>操作</th>
+                    {{ end }}
+                </tr>
+            </thead>
+            <tbody id="userTableBody">
+                <tr>
+                    {{/* 动态计算 colspan */}}
+                    <td colspan="{{ if or .HasPermissionUserUpdate .HasPermissionUserDelete }}4{{ else }}3{{ end }}">
+                        加载中...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</article>
+
+{{/* 优化点3: 只有拥有创建权限才渲染模态框，减少 DOM 节点 */}}
+{{ if .HasPermissionUserCreate }}
+<div id="addUserModal"
+    style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:1000;">
+    <div
+        style="position:relative; top:20%; margin:auto; width:400px; background:white; padding:20px; border-radius:5px;">
+        <h3>新增用户</h3>
+        <div class="form-group">
+            <label>用户名</label>
+            <input type="text" id="newUsername" name="username" autocomplete="username" class="form-control" placeholder="请输入用户名">
+        </div>
+        <div class="form-group">
+            <label>密码</label>
+            <input type="password" id="newPassword" name="new-password" autocomplete="new-password" class="form-control" placeholder="至少6位">
+        </div>
+        <div class="form-group">
+            <label>角色</label>
+            <select id="newRole" class="form-control"></select>
+        </div>
+        <div style="text-align:right; margin-top:20px;">
+            <button onclick="closeAddUserModal()" class="btn btn-default">取消</button>
+            <button onclick="submitNewUser()" class="btn btn-primary">保存</button>
+        </div>
+    </div>
+</div>
+{{ end }}
+
+<script>
+    // 全局变量存储角色列表
+    let availableRoles = [];
+    let currentUsername = "";
+
+    // 优化点4: 从后端注入权限标志位，替代硬编码的角色判断
+    const hasUserCreatePerm = '{{ .HasPermissionUserCreate }}' === 'true';
+    const hasUserUpdatePerm = '{{ .HasPermissionUserUpdate }}' === 'true';
+    const hasUserDeletePerm = '{{ .HasPermissionUserDelete }}' === 'true';
+
+    document.addEventListener('DOMContentLoaded', function () {
+        loadRolesAndUsers();
+    });
+
+    function loadRolesAndUsers() {
+        Promise.all([
+            fetch('/api/roles/list', { credentials: 'include' }).then(res => res.json()),
+            fetch('/api/users/list', { credentials: 'include' }).then(res => res.json())
+        ])
+            .then(([roleRes, userRes]) => {
+                if (roleRes.success) {
+                    availableRoles = roleRes.data.roles;
+                    populateRoleSelects();
+                } else {
+                    console.error("Failed to load roles", roleRes.message);
+                    //  fallback roles
+                    availableRoles = [
+                        { id: 'user', name: '普通用户' },
+                        { id: 'admin', name: '管理员' },
+                        { id: 'super_admin', name: '超级管理员' },
+                        { id: 'guest', name: '游客' }
+                    ];
+                    populateRoleSelects();
+                }
+
+                if (userRes.success) {
+                    currentUsername = userRes.current_user || "";
+                    renderUserList(userRes.data);
+                } else {
+                    const colSpan = (hasUserUpdatePerm || hasUserDeletePerm) ? 4 : 3;
+                    document.getElementById('userTableBody').innerHTML = `<tr><td colspan="${colSpan}" class="text-danger">加载用户失败: ${userRes.message}</td></tr>`;
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                const colSpan = (hasUserUpdatePerm || hasUserDeletePerm) ? 4 : 3;
+                document.getElementById('userTableBody').innerHTML = `<tr><td colspan="${colSpan}" class="text-danger">网络请求失败</td></tr>`;
+            });
+    }
+
+    function populateRoleSelects() {
+        const select = document.getElementById('newRole');
+        if (!select) return;
+        select.innerHTML = '';
+        availableRoles.forEach(role => {
+            const opt = document.createElement('option');
+            opt.value = role.id;
+            opt.text = `${role.name} (${role.id})`;
+            select.appendChild(opt);
+        });
+    }
+
+    function renderUserList(users) {
+        const tbody = document.getElementById('userTableBody');
+        tbody.innerHTML = '';
+
+        if (users.length === 0) {
+            const colSpan = (hasUserUpdatePerm || hasUserDeletePerm) ? 4 : 3;
+            tbody.innerHTML = `<tr><td colspan="${colSpan}">暂无用户</td></tr>`;
+            return;
+        }
+
+        users.forEach(user => {
+            const tr = document.createElement('tr');
+            const isMe = user.username === currentUsername;
+
+            // 用户名
+            const nameTd = document.createElement('td');
+            nameTd.innerHTML = user.username + (isMe ? ' <span class="badge badge-info">我</span>' : '');
+            tr.appendChild(nameTd);
+
+            // 角色选择器
+            const roleTd = document.createElement('td');
+
+            // 优化点5: 只有拥有更新权限且不是自己时，才显示可编辑的下拉框
+            // 注意：这里保留了"不能修改自己角色"的业务逻辑限制
+            if (hasUserUpdatePerm && !isMe) {
+                const select = document.createElement('select');
+                select.className = 'form-control input-sm';
+                availableRoles.forEach(role => {
+                    const opt = document.createElement('option');
+                    opt.value = role.id;
+                    opt.text = role.name;
+                    if (role.id === user.role) opt.selected = true;
+                    select.appendChild(opt);
+                });
+                select.onchange = () => changeRole(user.username, select.value);
+                roleTd.appendChild(select);
+            } else {
+                // 只读显示角色名称
+                const roleName = availableRoles.find(r => r.id === user.role)?.name || user.role;
+                roleTd.innerText = roleName + (isMe ? ' (不可改)' : '');
+            }
+            tr.appendChild(roleTd);
+
+            // 创建时间
+            const timeTd = document.createElement('td');
+            const date = new Date(user.created_at);
+            timeTd.innerText = date.toLocaleString();
+            tr.appendChild(timeTd);
+
+            // 操作按钮
+            if (hasUserUpdatePerm || hasUserDeletePerm) {
+                const actionTd = document.createElement('td');
+
+                // 重置密码按钮: 通常属于 Update 权限范畴，或者单独权限。这里假设 Update 包含重置密码
+                // 允许重置自己的密码
+                if (hasUserUpdatePerm) {
+                    const resetBtn = document.createElement('button');
+                    resetBtn.className = 'btn btn-warning btn-xs';
+                    resetBtn.innerHTML = '<i class="fa fa-key"></i> 重置密码';
+                    resetBtn.onclick = () => resetPassword(user.username);
+                    resetBtn.style.marginRight = '5px';
+                    actionTd.appendChild(resetBtn);
+                }
+
+                // 删除按钮: 只有拥有删除权限且不是自己时显示
+                if (hasUserDeletePerm && !isMe) {
+                    const delBtn = document.createElement('button');
+                    delBtn.className = 'btn btn-danger btn-xs';
+                    delBtn.innerHTML = '<i class="fa fa-trash"></i> 删除';
+                    delBtn.onclick = () => deleteUser(user.username);
+                    actionTd.appendChild(delBtn);
+                } else if (hasUserDeletePerm && isMe) {
+                    // 可选：显示禁用的删除按钮
+                    const delBtnDisabled = document.createElement('button');
+                    delBtnDisabled.className = 'btn btn-danger btn-xs';
+                    delBtnDisabled.disabled = true;
+                    delBtnDisabled.innerHTML = '<i class="fa fa-trash"></i> 删除';
+                    delBtnDisabled.title = "不能删除自己";
+                    delBtnDisabled.style.opacity = "0.5";
+                    delBtnDisabled.style.cursor = "not-allowed";
+                    actionTd.appendChild(delBtnDisabled);
+                }
+
+                tr.appendChild(actionTd);
+            }
+
+            tbody.appendChild(tr);
+        });
+    }
+
+    function loadUsers() {
+        loadRolesAndUsers();
+    }
+
+    function changeRole(username, newRole) {
+        const roleName = availableRoles.find(r => r.id === newRole)?.name || newRole;
+        if (!confirm(`确定要将 ${username} 的角色更改为 ${roleName} 吗？`)) {
+            loadUsers();
+            return;
+        }
+        fetch('/api/users/update', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include', // 【新增】关键：允许发送 Cookie
+            body: JSON.stringify({ username, action: 'change_role', role: newRole })
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    showToast('角色更新成功', 'success');
+                    loadUsers(); // 成功后刷新列表以显示最新状态
+                } else {
+                    showToast(data.message, 'error');
+                    loadUsers();
+                }
+            })
+            .catch(err => {
+                showToast('网络错误', 'error');
+                loadUsers();
+            });
+    }
+
+    function resetPassword(username) {
+        const isMe = username === currentUsername;
+        let message = "";
+
+        if (isMe) {
+            message = `请输入您的新密码 (至少6位):`;
+        } else {
+            message = `[管理员操作] 您正在重置用户 "${username}" 的密码。\n请输入新密码 (至少6位):`;
+        }
+
+        const pwd = prompt(message);
+
+        if (pwd === null) return;
+        if (!pwd || pwd.trim() === "") {
+            showToast('密码不能为空', 'warning');
+            return;
+        }
+        if (pwd.length < 6) {
+            showToast('密码长度至少为6位', 'warning');
+            return;
+        }
+
+
+        const btn = event.target;
+        const originalBtnText = btn.innerHTML;
+        btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> 处理中...';
+        btn.disabled = true;
+
+        fetch('/api/users/update', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include', // 【必须】发送 Cookie
+            body: JSON.stringify({
+                username: username,
+                action: 'reset_password',
+                password: pwd
+            })
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    showToast(isMe ? '您的密码已更新，请重新登录' : `用户 ${username} 的密码已重置`, 'success');
+                    if (isMe) {
+                        window.location.href = '/auth/login';
+                    } else {
+                        loadUsers();
+                    }
+                } else {
+                    showToast('操作失败: ' + data.message, 'error');
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                showToast('网络错误，请稍后重试', 'error');
+            })
+            .finally(() => {
+                btn.innerHTML = originalBtnText;
+                btn.disabled = false;
+            });
+    }
+    function deleteUser(username) {
+        if (!confirm(`确定要永久删除用户 ${username} 吗？此操作不可恢复！`)) return;
+
+        fetch('/api/users/delete', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include', // 【新增】修复删除接口未登录问题
+            body: JSON.stringify({ username })
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    showToast('用户已删除', 'success');
+                    loadUsers();
+                } else {
+                    showToast(data.message, 'error');
+                }
+            })
+            .catch(err => showToast('网络错误', 'error'));
+    }
+
+
+    function showAddUserModal() {
+        const modal = document.getElementById('addUserModal');
+        if (modal) {
+            modal.style.display = 'block';
+            document.getElementById('newUsername').value = '';
+            document.getElementById('newPassword').value = '';
+            if (availableRoles.length > 0) {
+                document.getElementById('newRole').value = availableRoles[0].id;
+            }
+        }
+    }
+
+    function closeAddUserModal() {
+        const modal = document.getElementById('addUserModal');
+        if (modal) modal.style.display = 'none';
+    }
+
+    function submitNewUser() {
+        const username = document.getElementById('newUsername').value.trim();
+        const password = document.getElementById('newPassword').value;
+        const role = document.getElementById('newRole').value;
+
+        if (!username || !password) {
+            showToast('用户名和密码不能为空', 'warning');
+            return;
+        }
+        if (password.length < 6) {
+            showToast('密码长度至少为6位', 'warning');
+            return;
+        }
+
+
+        fetch('/api/users/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include', // 【新增】修复创建接口未登录问题
+            body: JSON.stringify({ username, password, role })
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    showToast('用户创建成功', 'success');
+                    closeAddUserModal();
+                    loadUsers();
+                } else {
+                    showToast('创建失败: ' + data.message, 'error');
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                showToast('网络错误', 'error');
+            });
+    }
+</script>

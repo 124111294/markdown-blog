@@ -1,0 +1,529 @@
+<article class="markdown-body">
+    <h2>📂 文件管理器</h2>
+    <p class="text-muted">管理资源文件。支持拖拽上传文件和文件夹。</p>
+
+    <div class="file-manager-container" style="margin-top: 20px;">
+
+        {{ if .HasPermissionFileCreate }}
+        <div id="dropZone" class="upload-area"
+            style="border: 2px dashed #ccc; padding: 30px; text-align: center; margin-bottom: 20px; border-radius: 5px; transition: all 0.3s;">
+            <h4><i class="fa fa-cloud-upload"></i> 拖拽文件或文件夹到此处</h4>
+            <p class="text-muted" style="font-size: 0.9em;">或者点击下方按钮选择</p>
+
+            <!-- 隐藏的文件输入框 -->
+            <!-- 1. 普通文件选择 (移除 directory 属性) -->
+            <input type="file" id="fileInputSingle" multiple style="display: none;">
+            <!-- 2. 文件夹选择 (保留 directory 属性) -->
+            <input type="file" id="fileInputDir" multiple webkitdirectory directory style="display: none;">
+
+            <div style="margin-top: 10px;">
+                <button onclick="document.getElementById('fileInputSingle').click()" class="btn btn-primary mr-2">
+                    <i class="fa fa-file"></i> 选择文件
+                </button>
+                <button onclick="document.getElementById('fileInputDir').click()" class="btn btn-info">
+                    <i class="fa fa-folder-open"></i> 选择文件夹
+                </button>
+            </div>
+
+            <div id="uploadStatus" style="margin-top: 15px; color: green; white-space: pre-wrap;"></div>
+            <div id="progressBar" style="width: 100%; background-color: #f3f3f3; display: none; margin-top: 10px;">
+                <div id="progressInner"
+                    style="width: 0%; height: 10px; background-color: #4CAF50; transition: width 0.2s;"></div>
+            </div>
+        </div>
+        {{ end }}
+
+        <!-- 当前路径导航 -->
+        <div class="path-nav" style="margin-bottom: 10px; display: flex; align-items: center;">
+            <strong>当前路径: </strong>
+            <span id="currentPathDisplay" style="margin: 0 10px; font-family: monospace;">/</span>
+            <button onclick="loadFiles('')" class="btn btn-xs btn-default"><i class="fa fa-refresh"></i> 刷新</button>
+            <button onclick="goUpOneLevel()" class="btn btn-xs btn-default" style="margin-left: 5px;"><i
+                    class="fa fa-level-up"></i> 返回上级</button>
+
+
+            {{ if .HasPermissionFileDownload }}
+            <button onclick="downloadRoot()" class="btn btn-xs btn-primary" style="margin-left: 10px;">
+                <i class="fa fa-download"></i> 下载全部
+            </button>
+            {{ end }}
+        </div>
+
+        <!-- 文件列表表格 -->
+        <table class="table table-striped">
+            <thead>
+                <tr>
+                    <th style="width: 50%;">文件名</th>
+                    <th style="width: 15%;">大小</th>
+                    <th style="width: 20%;">修改时间</th>
+
+                    {{ if or .HasPermissionFileCreate .HasPermissionFileDelete .HasPermissionFileDownload }}
+                    <th style="width: 15%;">操作</th>
+                    {{ end }}
+                </tr>
+            </thead>
+            <tbody id="fileTableBody">
+                <tr>
+                    {{/* 优化点4: 动态计算 colspan，避免模板语法错误 */}}
+                    <td
+                        colspan="{{ if or .HasPermissionFileCreate .HasPermissionFileDelete .HasPermissionFileDownload }}4{{ else }}3{{ end }}">
+                        加载中...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</article>
+
+<style>
+    #dropZone.drag-over {
+        background-color: #e9f7ef;
+        border-color: #4CAF50;
+        transform: scale(1.02);
+    }
+</style>
+
+<script>
+    let currentPath = '';
+    let currentRootDir = 'public';
+
+
+    // 优化点5: 从后端注入具体的权限布尔值，而不是依赖角色字符串
+    const hasFileCreatePerm = '{{ .HasPermissionFileCreate }}' === 'true';
+    const hasFileDeletePerm = '{{ .HasPermissionFileDelete }}' === 'true';
+    const hasFileDownloadPerm = '{{ .HasPermissionFileDownload }}' === 'true';
+
+    document.addEventListener('DOMContentLoaded', () => {
+        loadFiles('');
+
+        // 只有拥有创建权限时才初始化拖拽上传
+        if (hasFileCreatePerm) {
+            setupDragAndDrop();
+
+            // 1. 监听普通文件选择
+            const fileInputSingle = document.getElementById('fileInputSingle');
+            if (fileInputSingle) {
+                fileInputSingle.addEventListener('change', function (e) {
+                    handleFiles(this.files);
+                    this.value = ''; // 清空以便重复选择同一文件
+                });
+            }
+
+            // 2. 监听文件夹选择
+            const fileInputDir = document.getElementById('fileInputDir');
+            if (fileInputDir) {
+                fileInputDir.addEventListener('change', function (e) {
+                    handleFiles(this.files);
+                    this.value = ''; // 清空
+                });
+            }
+        } else {
+            // 确保没有权限时隐藏上传区域（双重保险）
+            const dropZone = document.getElementById('dropZone');
+            if (dropZone) dropZone.style.display = 'none';
+        }
+    });
+
+    // --- 拖拽设置 ---
+    function setupDragAndDrop() {
+        const dropZone = document.getElementById('dropZone');
+        if (!dropZone) return;
+
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, preventDefaults, false);
+        });
+
+        function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => dropZone.classList.add('drag-over'), false);
+        });
+
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => dropZone.classList.remove('drag-over'), false);
+        });
+
+        dropZone.addEventListener('drop', handleDrop, false);
+    }
+
+    // --- 核心：处理拖拽释放 ---
+    function handleDrop(e) {
+        const dt = e.dataTransfer;
+        const items = dt.items;
+
+        if (items && items[0].webkitGetAsEntry) {
+            const entries = [];
+            for (let i = 0; i < items.length; i++) {
+                const entry = items[i].webkitGetAsEntry();
+                if (entry) {
+                    entries.push(entry);
+                }
+            }
+            Promise.all(entries.map(entry => traverseFileTree(entry, "")))
+                .then(fileItems => {
+                    const flatFileItems = fileItems.flat();
+                    handleFileItems(flatFileItems);
+                })
+                .catch(err => {
+                    console.error("读取拖拽内容失败", err);
+                    alert("读取文件夹结构失败，请尝试使用'选择文件夹'按钮");
+                });
+        } else {
+            handleFiles(dt.files);
+        }
+    }
+
+    // --- 递归遍历文件树 ---
+    function traverseFileTree(item, path) {
+        return new Promise((resolve) => {
+            if (item.isFile) {
+                item.file((file) => {
+                    resolve([{
+                        file: file,
+                        relativePath: path + file.name
+                    }]);
+                }, (err) => {
+                    console.error("Error reading file entry", err);
+                    resolve([]);
+                });
+            } else if (item.isDirectory) {
+                const dirReader = item.createReader();
+                dirReader.readEntries((entries) => {
+                    if (entries.length === 0) {
+                        resolve([]);
+                        return;
+                    }
+                    Promise.all(entries.map(entry => traverseFileTree(entry, path + item.name + "/")))
+                        .then(results => {
+                            resolve(results.flat());
+                        })
+                        .catch(err => {
+                            console.error("Error traversing directory", err);
+                            resolve([]);
+                        });
+                }, (err) => {
+                    console.error("Error reading directory entries", err);
+                    resolve([]);
+                });
+            } else {
+                resolve([]);
+            }
+        });
+    }
+
+    // --- 处理包装后的文件列表 (来自拖拽) ---
+    async function handleFileItems(fileItems) {
+        if (!fileItems || fileItems.length === 0) {
+            const statusDiv = document.getElementById('uploadStatus');
+            if (statusDiv) statusDiv.innerText = "未检测到有效文件";
+            return;
+        }
+
+        const statusDiv = document.getElementById('uploadStatus');
+        const progressBar = document.getElementById('progressBar');
+        const progressInner = document.getElementById('progressInner');
+
+        if (statusDiv) statusDiv.innerText = `准备上传 ${fileItems.length} 个项目...`;
+        if (progressBar) progressBar.style.display = 'block';
+        if (progressInner) progressInner.style.width = '0%';
+
+        let uploadedCount = 0;
+        let failedCount = 0;
+        const total = fileItems.length;
+
+        for (let i = 0; i < total; i++) {
+            const item = fileItems[i];
+            if (!item.file || !(item.file instanceof File)) {
+                console.warn("Skipping invalid item", item);
+                failedCount++;
+                continue;
+            }
+
+            try {
+                await uploadSingleFileWithItem(item, currentPath);
+                uploadedCount++;
+            } catch (error) {
+                console.error(`Failed to upload ${item.file.name}:`, error);
+                failedCount++;
+                if (statusDiv) statusDiv.innerText += `\n失败: ${item.file.name}`;
+            }
+
+            const percent = Math.round(((i + 1) / total) * 100);
+            if (progressInner) progressInner.style.width = `${percent}%`;
+            if (statusDiv) statusDiv.innerText = `正在上传: ${i + 1}/${total} ...`;
+        }
+
+        if (statusDiv) statusDiv.innerText = `完成! 成功: ${uploadedCount}, 失败: ${failedCount}`;
+
+        if (uploadedCount > 0) {
+            showToast(`上传完成！成功: ${uploadedCount}, 失败: ${failedCount}`, uploadedCount > 0 ? 'success' : 'warning');
+        }
+
+        setTimeout(() => {
+            if (progressBar) progressBar.style.display = 'none';
+            loadFiles(currentPath);
+            // 刷新页面以更新导航栏
+            if (uploadedCount > 0) {
+                setTimeout(() => {
+                    window.location.reload();
+                }, 1000);
+            }
+        }, 1000);
+    }
+
+
+    // --- 处理原生 FileList (来自 input 选择) ---
+    async function handleFiles(fileList) {
+        if (!fileList || fileList.length === 0) return;
+        const fileItems = Array.from(fileList).map(f => ({
+            file: f,
+            relativePath: f.webkitRelativePath || f.name
+        }));
+        await handleFileItems(fileItems);
+    }
+
+    // --- 上传单个包装项 ---
+    function uploadSingleFileWithItem(item, basePath) {
+        return new Promise((resolve, reject) => {
+            const formData = new FormData();
+            formData.append('file', item.file);
+
+            let relativeDir = "";
+            if (item.relativePath) {
+                const lastSlash = item.relativePath.lastIndexOf('/');
+                if (lastSlash > -1) {
+                    relativeDir = item.relativePath.substring(0, lastSlash);
+                }
+            }
+
+            let targetSubDir = basePath;
+            if (relativeDir) {
+                targetSubDir = basePath ? `${basePath}/${relativeDir}` : relativeDir;
+            }
+
+            fetch(`/api/files/upload?path=${encodeURIComponent(targetSubDir)}`, {
+                method: 'POST',
+                credentials: 'include',
+                body: formData
+            })
+                .then(res => {
+                    if (!res.ok) {
+                        return res.text().then(text => { throw new Error(`HTTP ${res.status}: ${text}`); });
+                    }
+                    return res.json();
+                })
+                .then(data => {
+                    if (data.success) {
+                        resolve(data);
+                    } else {
+                        reject(new Error(data.message));
+                    }
+                })
+                .catch(err => reject(err));
+        });
+    }
+
+    function handleApiError(response) {
+        if (response.status === 401) {
+            window.location.href = '/auth/login';
+            return true;
+        }
+        return false;
+    }
+
+    // --- 列表加载与渲染 ---
+    function loadFiles(path) {
+        currentPath = path || '';
+        const pathDisplay = document.getElementById('currentPathDisplay');
+        if (pathDisplay) pathDisplay.innerText = currentPath || '/';
+
+        const tbody = document.getElementById('fileTableBody');
+        if (!tbody) return;
+
+        // 动态计算 colspan
+        const hasActionCol = hasFileCreatePerm || hasFileDeletePerm || hasFileDownloadPerm;
+        const colSpan = hasActionCol ? 4 : 3;
+
+        tbody.innerHTML = `<tr><td colspan="${colSpan}">加载中...</td></tr>`;
+
+        fetch(`/api/files/list?path=${encodeURIComponent(currentPath)}`, {
+            credentials: 'include'
+        })
+            .then(res => {
+                if (handleApiError(res)) return Promise.reject("Unauthorized");
+                return res.json();
+            })
+            .then(data => {
+                if (data.success) {
+                    if (data.rootDir) currentRootDir = data.rootDir;
+                    renderFileList(data.data, hasActionCol);
+                } else {
+                    tbody.innerHTML = `<tr><td colspan="${colSpan}" style="color:red;">${data.message}</td></tr>`;
+                }
+            })
+            .catch(err => {
+                if (err !== "Unauthorized") {
+                    console.error(err);
+                    tbody.innerHTML = `<tr><td colspan="${colSpan}" style="color:red;">网络请求失败</td></tr>`;
+                }
+            });
+    }
+
+    function goUpOneLevel() {
+        if (!currentPath) return;
+        const parts = currentPath.split('/');
+        parts.pop();
+        loadFiles(parts.join('/'));
+    }
+
+    function renderFileList(files, hasActionCol) {
+        const tbody = document.getElementById('fileTableBody');
+        if (!tbody) return;
+
+        tbody.innerHTML = '';
+
+        if (files.length === 0) {
+            tbody.innerHTML = `<tr><td colspan="${hasActionCol ? 4 : 3}">该目录下没有文件</td></tr>`;
+            return;
+        }
+
+        files.forEach(file => {
+            const tr = document.createElement('tr');
+
+            const nameTd = document.createElement('td');
+            if (file.isDir) {
+                const safeName = file.name.replace(/'/g, "\\'");
+                const nextPath = currentPath ? `${currentPath}/${safeName}` : safeName;
+                nameTd.innerHTML = `<a href="#" onclick="loadFiles('${nextPath}')"><i class="fa fa-folder"></i> ${file.name}</a>`;
+            } else {
+                const previewUrl = `/${currentRootDir}/${currentPath ? currentPath + '/' : ''}${file.name}`;
+                nameTd.innerHTML = `<a href="${previewUrl}" target="_blank"><i class="fa fa-file-o"></i> ${file.name}</a>`;
+            }
+            tr.appendChild(nameTd);
+
+            const sizeTd = document.createElement('td');
+            sizeTd.id = `size-${file.name}`;
+            sizeTd.innerText = file.size;
+
+            if (file.isDir) {
+                sizeTd.innerHTML = '<i class="fa fa-spinner fa-spin"></i> 计算中...';
+                loadDirSize(file.name);
+            } else {
+                sizeTd.innerText = file.size;
+            }
+            tr.appendChild(sizeTd);
+
+            const timeTd = document.createElement('td');
+            timeTd.innerText = file.modTime;
+            tr.appendChild(timeTd);
+
+            if (hasActionCol) {
+                const actionTd = document.createElement('td');
+
+                if (hasFileDownloadPerm) {
+                    const downloadBtn = document.createElement('button');
+                    downloadBtn.className = 'btn btn-success btn-xs';
+                    downloadBtn.style.marginRight = '5px';
+                    downloadBtn.innerHTML = '<i class="fa fa-download"></i> 下载';
+                    const downloadPath = currentPath ? `${currentPath}/${file.name}` : file.name;
+                    downloadBtn.onclick = () => downloadFolder(downloadPath);
+                    actionTd.appendChild(downloadBtn);
+                }
+
+                if (hasFileDeletePerm) {
+                    const delBtn = document.createElement('button');
+                    delBtn.className = 'btn btn-danger btn-xs';
+                    const icon = file.isDir ? 'fa-folder-open' : 'fa-trash';
+                    delBtn.innerHTML = `<i class="fa ${icon}"></i> 删除`;
+
+                    const deletePath = currentPath ? `${currentPath}/${file.name}` : file.name;
+                    delBtn.onclick = () => deleteItem(deletePath, file.isDir);
+                    actionTd.appendChild(delBtn);
+                }
+
+                if (actionTd.children.length === 0) {
+                    actionTd.innerHTML = '<span class="text-muted">-</span>';
+                }
+
+                tr.appendChild(actionTd);
+            }
+
+            tbody.appendChild(tr);
+        });
+    }
+
+    function loadDirSize(dirName) {
+        const dirPath = currentPath ? `${currentPath}/${dirName}` : dirName;
+        fetch(`/api/files/dirsize?path=${encodeURIComponent(dirPath)}`, {
+            credentials: 'include'
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    const sizeTd = document.getElementById(`size-${dirName}`);
+                    if (sizeTd) {
+                        sizeTd.innerText = data.size;
+                    }
+                }
+            })
+            .catch(err => {
+                console.error('Failed to load directory size:', err);
+                const sizeTd = document.getElementById(`size-${dirName}`);
+                if (sizeTd) {
+                    sizeTd.innerText = '-';
+                }
+            });
+    }
+
+    // 触发下载
+    function downloadFolder(path) {
+        const url = `/api/files/download?path=${encodeURIComponent(path)}`;
+        window.location.href = url;
+    }
+
+    function downloadRoot() {
+        if (!confirm('确定要打包下载整个目录吗？如果文件较多可能需要较长时间。')) {
+            return;
+        }
+        const url = `/api/files/download?path=`;
+        window.location.href = url;
+    }
+
+    function deleteItem(itemPath, isDir) {
+        const itemType = isDir ? "文件夹" : "文件";
+        const confirmMsg = isDir
+            ? `确定要删除文件夹 "${itemPath}" 吗？\n注意：这将删除该文件夹内的所有内容，且不可恢复！`
+            : `确定要删除文件 "${itemPath}" 吗？`;
+
+        if (!confirm(confirmMsg)) return;
+
+        fetch('/api/files/delete', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ path: itemPath })
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    showToast('删除成功，正在刷新导航...', 'success');
+                    // 刷新页面以更新导航栏
+                    setTimeout(() => {
+                        window.location.reload();
+                    }, 800);
+                } else {
+                    showToast('删除失败: ' + data.message, 'error');
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                showToast('网络错误，删除失败', 'error');
+            });
+    }
+    // 保留旧名称以防其他地方调用，或者直接替换上面的 deleteFile 定义
+    function deleteFile(filePath) {
+        deleteItem(filePath, false);
+    }
+</script>

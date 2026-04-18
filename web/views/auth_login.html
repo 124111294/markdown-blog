@@ -1,0 +1,43 @@
+<div class="container" style="max-width: 400px; margin-top: 50px;">
+    <h2 class="text-center">用户登录</h2>
+    <form id="loginForm">
+        <div class="form-group">
+            <label for="username">用户名</label>
+            <input type="text" class="form-control" id="username" name="username" autocomplete="username" required>
+        </div>
+        <div class="form-group">
+            <label for="password">密码</label>
+            <input type="password" class="form-control" id="password" name="password" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">登录</button>
+    </form>
+    <p class="text-center mt-3">
+        没有账号？ <a href="/auth/register">去注册</a>
+    </p>
+</div>
+
+<script>
+    document.getElementById('loginForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        const username = document.getElementById('username').value;
+        const password = document.getElementById('password').value;
+
+        fetch('/api/auth/login', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            credentials: 'include',
+            body: JSON.stringify({ username, password })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                setTimeout(() => {
+                    window.location.href = data.redirect || '/';
+                }, 100);
+            } else {
+                alert(data.message);
+            }
+        })
+        .catch(err => alert('网络错误'));
+    });
+</script>

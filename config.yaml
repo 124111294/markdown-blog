@@ -1,0 +1,44 @@
+server:
+    port: 5006
+    super_admin_username: admin
+    super_admin_password: "123456"
+    dbPath: ./data/blog.db
+markdown:
+    dir: ./md
+    publicdir: public
+    cacheminutes: 3
+    ignorepaths:
+        - demo
+    ignorefiles:
+        - demo.md
+site:
+    title: My Markdown Blog
+    index: ""
+    icp: ICP 备 00000000 号
+    isf: ISF 备 00000000 号
+    copyright: 2023
+    contact:
+        email: 124111294@qq.com
+        github: https://github.com/124111294
+        wechat: "13665900094"
+        qq: "124111294"
+log:
+    dir: cache/logs/
+    level: DEBUG
+    maxsize: 10
+    maxbackups: 3
+    maxage: 7
+    compress: false
+analyzer:
+    baidu: 029e4f1c72009dd9366da2fad6f94202
+    google: Your Google analyzer code
+gitalk:
+    clientid: Ov23liFchlhbGlIotSGJ
+    clientsecret: 93dc8f094e7af6cb058b6f083fdf8fa260d179c2
+    repo: mdblog
+    owner: "124111294"
+    id: ""
+    admin:
+        - "124111294"
+    labels:
+        - 'Custom issue labels, eg: gitalk'

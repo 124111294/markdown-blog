@@ -1,0 +1,272 @@
+<article class="markdown-body">
+      <h2 style="margin-bottom: 5px;"> <i class="fa fa-database"></i> 数据管理</h2>
+
+    <div class="data-io-controls"
+        style="margin-bottom: 15px; padding: 15px; background: #f8f9fa; border-radius: 4px; border: 1px solid #e9ecef;">
+        <h4 style="margin-top: 0; font-size: 16px; color: #495057;">
+            <i class="fa fa-database"></i> 数据备份与恢复
+        </h4>
+
+        <!-- 选择操作的数据表 -->
+        <div style="margin-bottom: 15px; display: flex; align-items: center;">
+            <label for="bucketSelector" style="margin-right: 10px; font-weight: bold;">选择数据表:</label>
+            <select id="bucketSelector" class="form-control" style="width: auto; display: inline-block;"
+                onchange="onBucketChange()">
+                <option value="users">Users (用户)</option>
+                <option value="roles">Roles (角色)</option>
+                <option value="permissions">Permissions (权限)</option>
+                <option value="systems">Systems (系统)</option>
+            </select>
+            <span style="margin-left: 15px; font-size: 12px; color: #6c757d;">
+                当前操作: <strong id="currentBucketDisplay" style="color: #007bff;">USERS</strong>
+            </span>
+        </div>
+
+        <!-- 导出部分 -->
+        <div style="margin-bottom: 15px;">
+            <span style="margin-right: 10px; font-weight: bold;">导出数据:</span>
+            <a href="#" id="exportBtn" class="btn btn-sm btn-success" onclick="triggerExport()">
+                <i class="fa fa-download"></i> 导出当前表 Excel
+            </a>
+        </div>
+
+        <!-- 导入部分 -->
+        <div style="border-top: 1px solid #dee2e6; padding-top: 10px;">
+            <span style="margin-right: 10px; font-weight: bold;">导入数据:</span>
+
+            <!-- 拖拽上传区域 -->
+            <div id="dropZone"
+                style="border: 2px dashed #ccc; border-radius: 8px; padding: 30px; text-align: center; margin: 15px 0; background-color: #fafafa; transition: all 0.3s ease; cursor: pointer;"
+                ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)"
+                onclick="document.getElementById('importFile').click()">
+                <i class="fa fa-cloud-upload" style="font-size: 48px; color: #6c757d; margin-bottom: 10px;"></i>
+                <p style="margin: 10px 0; color: #6c757d; font-size: 14px;">
+                    拖拽 Excel 文件到此处，或点击选择文件
+                </p>
+                <p style="margin: 5px 0; color: #999; font-size: 12px;">
+                    支持 .xlsx 格式
+                </p>
+                <input type="file" name="file" id="importFile" accept=".xlsx" style="display: none;"
+                    onchange="handleFileSelect(event)">
+            </div>
+
+            <!-- 文件信息显示 -->
+            <div id="fileInfo"
+                style="display: none; margin: 10px 0; padding: 10px; background: #e7f3ff; border-radius: 4px; border-left: 3px solid #007bff;">
+                <i class="fa fa-file-excel-o" style="color: #28a745;"></i>
+                <span id="fileName" style="margin-left: 8px; font-weight: bold;"></span>
+                <span id="fileSize" style="margin-left: 10px; color: #6c757d; font-size: 12px;"></span>
+                <button type="button" onclick="clearFile()"
+                    style="margin-left: 15px; padding: 2px 8px; background: #dc3545; color: white; border: none; border-radius: 3px; cursor: pointer; font-size: 12px;">
+                    <i class="fa fa-times"></i> 清除
+                </button>
+            </div>
+
+            <!-- 导入按钮 -->
+            <div style="margin-top: 10px;">
+                <button type="button" onclick="handleImport()" class="btn btn-sm btn-warning" id="importBtn" disabled>
+                    <i class="fa fa-upload"></i> 开始导入
+                </button>
+                <span id="importStatus" style="margin-left: 10px; font-size: 13px; font-weight: bold;"></span>
+            </div>
+        </div>
+    </div>
+</article>
+
+<script>
+    // 全局变量存储当前选中的 bucket
+    let currentBucket = 'users';
+
+    document.addEventListener('DOMContentLoaded', function () {
+        // 初始化：尝试从 URL 获取 bucket，如果没有则默认为 users
+        initBucketFromURL();
+        updateUI();
+    });
+
+    function initBucketFromURL() {
+        const path = window.location.pathname;
+        if (path.includes('/admin/roles')) {
+            currentBucket = 'roles';
+        } else if (path.includes('/admin/permissions')) {
+            currentBucket = 'permissions';
+        } else if (path.includes('/admin/systems')) {
+            currentBucket = 'systems';
+        } else {
+            currentBucket = 'users'; // 默认值
+        }
+
+        // 同步下拉框的值
+        const selector = document.getElementById('bucketSelector');
+        if (selector) selector.value = currentBucket;
+    }
+
+    // 当用户改变下拉框选项时触发
+    function onBucketChange() {
+        const selector = document.getElementById('bucketSelector');
+        currentBucket = selector.value;
+        updateUI();
+
+        // 清空之前的状态提示
+        document.getElementById('importStatus').textContent = '';
+    }
+
+    function updateUI() {
+        // 更新显示文本
+        const display = document.getElementById('currentBucketDisplay');
+        if (display) display.textContent = currentBucket.toUpperCase();
+
+        // 更新导出链接
+        const exportBtn = document.getElementById('exportBtn');
+        if (exportBtn) {
+            exportBtn.href = `/api/datas/export/${currentBucket}`;
+        }
+    }
+
+    function triggerExport() {
+        // 直接点击链接即可下载，无需额外 JS 逻辑，除非要做 AJAX 下载
+        // 这里保留 onclick 只是为了防止空链接跳转，实际 href 已在 updateUI 中设置
+    }
+
+
+    // 当前选中的文件
+    let selectedFile = null;
+
+
+    function handleDragOver(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        const dropZone = document.getElementById('dropZone');
+        dropZone.style.borderColor = '#007bff';
+        dropZone.style.backgroundColor = '#e7f3ff';
+    }
+
+    function handleDragLeave(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        const dropZone = document.getElementById('dropZone');
+        dropZone.style.borderColor = '#ccc';
+        dropZone.style.backgroundColor = '#fafafa';
+    }
+
+    function handleDrop(event) {
+        event.preventDefault();
+        event.stopPropagation();
+
+        const dropZone = document.getElementById('dropZone');
+        dropZone.style.borderColor = '#ccc';
+        dropZone.style.backgroundColor = '#fafafa';
+
+        const files = event.dataTransfer.files;
+        if (files && files.length > 0) {
+            processFile(files[0]);
+        }
+    }
+
+    function handleFileSelect(event) {
+        const files = event.target.files;
+        if (files && files.length > 0) {
+            processFile(files[0]);
+        }
+    }
+
+    function processFile(file) {
+        // 验证文件类型
+        if (!file.name.endsWith('.xlsx')) {
+            alert('请选择 .xlsx 格式的 Excel 文件');
+            return;
+        }
+
+        selectedFile = file;
+
+        // 显示文件信息
+        const fileInfo = document.getElementById('fileInfo');
+        const fileName = document.getElementById('fileName');
+        const fileSize = document.getElementById('fileSize');
+
+        fileName.textContent = file.name;
+        fileSize.textContent = formatFileSize(file.size);
+        fileInfo.style.display = 'block';
+
+        // 启用导入按钮
+        document.getElementById('importBtn').disabled = false;
+
+        // 清空状态提示
+        document.getElementById('importStatus').textContent = '';
+    }
+
+    function clearFile() {
+        selectedFile = null;
+        document.getElementById('importFile').value = '';
+        document.getElementById('fileInfo').style.display = 'none';
+        document.getElementById('importBtn').disabled = true;
+        document.getElementById('importStatus').textContent = '';
+    }
+
+    function formatFileSize(bytes) {
+        if (bytes === 0) return '0 Bytes';
+        const k = 1024;
+        const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+        const i = Math.floor(Math.log(bytes) / Math.log(k));
+        return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
+    }
+
+    function handleImport() {
+        const statusSpan = document.getElementById('importStatus');
+        const importBtn = document.getElementById('importBtn');
+
+        // 使用全局变量 currentBucket
+        const bucket = currentBucket;
+
+        if (!selectedFile) {
+            alert('请选择一个 Excel 文件 (.xlsx)');
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('file', selectedFile);
+
+        // UI 状态更新
+        statusSpan.textContent = `正在导入到 ${bucket.toUpperCase()}...`;
+        statusSpan.style.color = '#007bff'; // Blue
+        importBtn.disabled = true;
+        importBtn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> 处理中...';
+
+        fetch(`/api/datas/import/${bucket}`, {
+            method: 'POST',
+            credentials: 'include',
+            body: formData
+        })
+            .then(response => {
+                if (!response.ok) {
+                    return response.json().then(err => { throw new Error(err.error || 'Server error'); });
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (data.message) {
+                    statusSpan.textContent = data.message;
+                    statusSpan.style.color = '#28a745'; // Green
+                    setTimeout(() => {
+                        if (confirm('导入成功！是否刷新页面以查看最新数据？')) {
+                            window.location.reload();
+                        } else {
+                            resetImportUI();
+                        }
+                    }, 500);
+                } else {
+                    throw new Error('Unknown response format');
+                }
+            })
+            .catch(error => {
+                console.error('Import Error:', error);
+                statusSpan.textContent = '失败: ' + error.message;
+                statusSpan.style.color = '#dc3545'; // Red
+                resetImportUI();
+            });
+
+        function resetImportUI() {
+            importBtn.disabled = false;
+            importBtn.innerHTML = '<i class="fa fa-upload"></i> 开始导入';
+        }
+    }
+</script>

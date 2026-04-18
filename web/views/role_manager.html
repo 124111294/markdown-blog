@@ -1,0 +1,820 @@
+{{ if .HasPermissionRoleCreate }}
+<!-- 行内新增角色表单 (默认隐藏) -->
+<div id="createRoleInlineForm" class="alert alert-light border mb-4" style="display: none;">
+    <h5 class="alert-heading"><i class="fa fa-plus-circle text-primary"></i> 新增角色</h5>
+    <form id="inlineCreateRoleForm" onsubmit="return false;">
+        <div class="form-row align-items-end">
+            <div class="col-md-4">
+                <label for="inlineNewRoleId" class="sr-only">角色 ID</label>
+                <input type="text" class="form-control" id="inlineNewRoleId" placeholder="角色 ID (例如: editor)" required>
+                <small class="form-text text-muted">唯一标识，仅字母数字下划线。</small>
+            </div>
+            <div class="col-md-4">
+                <label for="inlineNewRoleName" class="sr-only">角色名称</label>
+                <input type="text" class="form-control" id="inlineNewRoleName" placeholder="角色名称 (例如: 编辑员)" required>
+            </div>
+            <div class="col-md-4">
+                <button type="button" class="btn btn-primary btn-block" onclick="submitCreateRoleInline()">
+                    <i class="fa fa-check"></i> 确认创建
+                </button>
+            </div>
+        </div>
+        <div class="mt-2 text-right">
+            <button type="button" class="btn btn-sm btn-link text-secondary" onclick="cancelCreateRole()">取消</button>
+        </div>
+    </form>
+</div>
+{{ end }}
+
+<article class="markdown-body">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h2 style="margin-bottom: 5px;"><i class="fa fa-shield text-primary"></i> 角色管理</h2>
+            <p class="text-muted" style="margin-top: 0;">管理系统角色及其访问权限。</p>
+        </div>
+        <div>
+            {{ if .HasPermissionRoleCreate }}
+            <button onclick="openCreateRoleInline()" class="btn btn-success btn-sm mr-2" id="addRoleBtn">
+                <i class="fa fa-plus"></i> 新增角色
+            </button>
+            {{ end }}
+
+            <button onclick="loadRoleList()" class="btn btn-outline-secondary btn-sm" id="refreshBtn">
+                <i class="fa fa-refresh"></i> 刷新列表
+            </button>
+        </div>
+    </div>
+
+    <div id="roleListContainer">
+        <div class="text-center py-5">
+            <div class="spinner-border text-primary" role="status"></div>
+            <p class="mt-2 text-muted">正在加载...</p>
+        </div>
+    </div>
+</article>
+
+{{ if or .HasPermissionRoleUpdate .HasPermissionRoleDelete }}
+<div class="modal fade" id="permissionModal" tabindex="-1" role="dialog" aria-labelledby="permissionModalLabel"
+    aria-hidden="true">
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="permissionModalLabel">配置权限</h5>
+                <div class="d-flex align-items-center">
+                    <div class="mr-3">
+                        <button type="button" class="btn btn-sm btn-outline-primary"
+                            onclick="toggleSelectAllPermissions(true)" title="选中所有权限">
+                            <i class="fa fa-check-square-o"></i> 全选
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                            onclick="toggleSelectAllPermissions(false)" title="取消所有选中">
+                            <i class="fa fa-square-o"></i> 全不选
+                        </button>
+                    </div>
+                    <button type="button" class="close" onclick="hidePermissionModal()" aria-label="Close" title="关闭">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+            </div>
+            <div class="modal-body" id="modalBody" style="max-height: 60vh; overflow-y: auto;">
+                <div class="text-center py-4">
+                    <div class="spinner-border text-primary" role="status"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="hidePermissionModal()">取消</button>
+                {{ if .HasPermissionRoleUpdate }}
+                <button type="button" class="btn btn-primary" id="savePermBtn" onclick="saveCurrentRolePermissions()">
+                    <i class="fa fa-save"></i> 保存更改
+                </button>
+                {{ end }}
+            </div>
+        </div>
+    </div>
+</div>
+{{ end }}
+
+
+ 
+<style>
+    .modal-header .close {
+        padding: 0;
+        margin: 0;
+        opacity: 0.5;
+        font-size: 1.5rem;
+        font-weight: 300;
+        transition: opacity 0.2s;
+    }
+
+    .modal-header .close:hover {
+        opacity: 1;
+        color: #000;
+    }
+
+    .modal-header .d-flex {
+        flex-shrink: 0;
+    }
+
+    .role-table th {
+        background-color: #f6f8fa;
+    }
+
+    .perm-group-header {
+        display: flex;
+        align-items: center;
+        padding: 8px 10px;
+        background-color: #f1f8ff;
+        border-radius: 4px;
+        margin-top: 15px;
+        margin-bottom: 8px;
+        cursor: pointer;
+        transition: background-color 0.2s;
+    }
+
+    .perm-group-header:hover {
+        background-color: #e1f0ff;
+    }
+
+    .perm-group-title {
+        font-size: 0.9rem;
+        font-weight: 700;
+        color: #0366d6;
+        margin: 0;
+        flex-grow: 1;
+    }
+
+    .select-all-label {
+        font-size: 0.8rem;
+        color: #586069;
+        margin-left: 10px;
+        cursor: pointer;
+        user-select: none;
+    }
+
+    .perm-item {
+        display: flex;
+        align-items: center;
+        margin-bottom: 6px;
+        padding: 6px 10px;
+        border-radius: 4px;
+        transition: background-color 0.2s;
+    }
+
+    .perm-item:hover {
+        background-color: #fafbfc;
+    }
+
+    .perm-item input {
+        margin-right: 10px;
+        transform: scale(1.1);
+        cursor: pointer;
+    }
+
+    .perm-desc {
+        font-size: 0.9rem;
+        color: #6a737d;
+        margin-left: auto;
+    }
+
+    #createRoleInlineForm {
+        animation: slideDown 0.3s ease-out;
+    }
+
+    @keyframes slideDown {
+        from {
+            opacity: 0;
+            transform: translateY(-10px);
+        }
+
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .modal {
+        display: none;
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 1050;
+        width: 100%;
+        height: 100%;
+        overflow-x: hidden;
+        overflow-y: auto;
+        outline: 0;
+    }
+
+    .modal.show {
+        display: block;
+    }
+
+    .modal-dialog {
+        position: relative;
+        width: auto;
+        margin: 1.75rem auto;
+        pointer-events: none;
+        max-width: 800px;
+    }
+
+    .modal.fade .modal-dialog {
+        transition: transform 0.3s ease-out, opacity 0.3s ease-out;
+        transform: translate(0, -50px);
+        opacity: 0;
+    }
+
+    .modal.show .modal-dialog {
+        transform: translate(0, 0);
+        opacity: 1;
+    }
+
+    .modal-lg {
+        max-width: 800px;
+    }
+
+    .modal-content {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        pointer-events: auto;
+        background-color: #fff;
+        background-clip: padding-box;
+        border: 1px solid rgba(0, 0, 0, 0.2);
+        border-radius: 0.3rem;
+        outline: 0;
+        box-shadow: 0 0.25rem 0.5rem rgba(0, 0, 0, 0.1);
+    }
+
+    .modal-backdrop {
+        position: fixed;
+        top: 0;
+        left: 0;
+        z-index: 1040;
+        width: 100vw;
+        height: 100vh;
+        background-color: #000;
+    }
+
+    .modal-backdrop.fade {
+        opacity: 0;
+        transition: opacity 0.15s linear;
+    }
+
+    .modal-backdrop.show {
+        opacity: 0.5;
+    }
+
+    .color-theme-2 .perm-group-header {
+        background-color: #161b22;
+    }
+
+    .color-theme-2 .perm-group-header:hover {
+        background-color: #1f242c;
+    }
+
+    .color-theme-2 .perm-item:hover {
+        background-color: #21262d;
+    }
+
+    .color-theme-2 .perm-group-title {
+        color: #58a6ff;
+    }
+
+    .color-theme-2 .perm-desc {
+        color: #8b949e;
+    }
+
+    .color-theme-2 .select-all-label {
+        color: #8b949e;
+    }
+
+    .color-theme-2 .modal-content {
+        background-color: #0d1117;
+        border-color: #30363d;
+    }
+
+    .color-theme-2 .modal-header {
+        border-bottom-color: #30363d;
+    }
+
+    .color-theme-2 .modal-footer {
+        border-top-color: #30363d;
+    }
+</style>
+ 
+
+<script>
+    let allRoles = [];
+    let allPermissions = [];
+    let currentEditingRoleId = null;
+    let tempPermissions = [];
+
+    const hasRoleCreatePerm = '{{ .HasPermissionRoleCreate }}' === 'true';
+    const hasRoleUpdatePerm = '{{ .HasPermissionRoleUpdate }}' === 'true';
+    const hasRoleDeletePerm = '{{ .HasPermissionRoleDelete }}' === 'true';
+
+    document.addEventListener('DOMContentLoaded', function () {
+        loadRoleList();
+
+        if (typeof $ !== 'undefined') {
+            $('#permissionModal').on('hidden.bs.modal', function () {
+                currentEditingRoleId = null;
+                tempPermissions = [];
+            });
+        }
+
+        document.addEventListener('keydown', function (event) {
+            if (event.key === "Escape") {
+                const form = document.getElementById('createRoleInlineForm');
+                if (form && form.style.display !== 'none') {
+                    cancelCreateRole();
+                }
+                const modal = document.getElementById('permissionModal');
+                if (modal && modal.classList.contains('show')) {
+                    hidePermissionModal();
+                }
+            }
+        });
+    });
+    // 自定义模态框显示函数
+    function showPermissionModal() {
+        const modal = document.getElementById('permissionModal');
+        if (!modal) return;
+
+        modal.style.display = 'block';
+        setTimeout(() => {
+            modal.classList.add('show');
+            modal.querySelector('.modal-dialog').style.transform = 'translateY(0)';
+        }, 10);
+
+        document.body.classList.add('modal-open');
+
+        const backdrop = document.createElement('div');
+        backdrop.className = 'modal-backdrop fade show';
+        backdrop.id = 'modalBackdrop';
+        backdrop.onclick = hidePermissionModal;
+        document.body.appendChild(backdrop);
+    }
+    // 自定义模态框隐藏函数
+    function hidePermissionModal() {
+        const modal = document.getElementById('permissionModal');
+        if (!modal) return;
+
+        modal.classList.remove('show');
+
+        setTimeout(() => {
+            modal.style.display = 'none';
+            const backdrop = document.getElementById('modalBackdrop');
+            if (backdrop) {
+                backdrop.remove();
+            }
+            document.body.classList.remove('modal-open');
+
+            if (typeof $ !== 'undefined') {
+                $('#permissionModal').trigger('hidden.bs.modal');
+            }
+        }, 300);
+    }
+
+
+    window.openCreateRoleInline = function () {
+        if (!hasRoleCreatePerm) {
+            showToast('您没有权限创建角色', 'warning');
+            return;
+        }
+        const formContainer = document.getElementById('createRoleInlineForm');
+        const addBtn = document.getElementById('addRoleBtn');
+
+        if (formContainer) {
+            formContainer.style.display = 'block';
+            setTimeout(() => document.getElementById('inlineNewRoleId').focus(), 100);
+        }
+        if (addBtn) addBtn.disabled = true;
+    };
+
+    window.cancelCreateRole = function () {
+        const formContainer = document.getElementById('createRoleInlineForm');
+        const addBtn = document.getElementById('addRoleBtn');
+        const form = document.getElementById('inlineCreateRoleForm');
+
+        if (form) form.reset();
+        if (formContainer) formContainer.style.display = 'none';
+        if (addBtn) addBtn.disabled = false;
+    };
+
+    window.submitCreateRoleInline = function () {
+        const idInput = document.getElementById('inlineNewRoleId');
+        const nameInput = document.getElementById('inlineNewRoleName');
+
+        if (!idInput || !nameInput) return;
+
+        const id = idInput.value.trim();
+        const name = nameInput.value.trim();
+
+        if (!id || !name) {
+            showToast('请填写角色ID和名称', 'warning');
+            return;
+        }
+        if (!/^[a-zA-Z0-9_]+$/.test(id)) {
+            showToast('角色ID只能包含字母、数字和下划线', 'warning');
+            return;
+        }
+
+        const submitBtn = event.target;
+        const originalText = submitBtn.innerHTML;
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> 创建中...';
+
+        fetch('/api/roles/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({
+                id: id,
+                name: name,
+                permissions: []
+            })
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    showToast('创建成功！', 'success');
+                    cancelCreateRole();
+                    loadRoleList();
+                } else {
+                    showToast('创建失败: ' + data.message, 'error');
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                showToast('网络错误，创建失败', 'error');
+            })
+            .finally(() => {
+                submitBtn.disabled = false;
+                submitBtn.innerHTML = originalText;
+            });
+    };
+
+    function loadRoleList() {
+        const container = document.getElementById('roleListContainer');
+        const refreshBtn = document.getElementById('refreshBtn');
+
+        if (refreshBtn) {
+            const icon = refreshBtn.querySelector('i');
+            icon.classList.add('fa-spin');
+            refreshBtn.disabled = true;
+        }
+
+        fetch('/api/roles/list', {
+            method: 'GET',
+            credentials: 'include',
+            cache: 'no-store'
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    allRoles = data.data.roles;
+                    allPermissions = data.data.permissions;
+                    renderRoleTable();
+                } else {
+                    container.innerHTML = `<div class="alert alert-danger">加载失败: ${data.message}</div>`;
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                container.innerHTML = '<div class="alert alert-danger">网络请求失败</div>';
+            })
+            .finally(() => {
+                if (refreshBtn) {
+                    const icon = refreshBtn.querySelector('i');
+                    icon.classList.remove('fa-spin');
+                    refreshBtn.disabled = false;
+                }
+            });
+    }
+
+    function renderRoleTable() {
+        const container = document.getElementById('roleListContainer');
+
+        if (allRoles.length === 0) {
+            container.innerHTML = '<div class="alert alert-warning">暂无角色数据</div>';
+            return;
+        }
+
+        let html = `
+            <div class="table-responsive">
+                <table class="table table-hover role-table border">
+                    <thead>
+                        <tr>
+                            <th style="width: 20%">角色名称</th>
+                            <th style="width: 20%">角色 ID</th>
+                            <th style="width: 30%">已分配权限数</th>            
+                            {{ if or .HasPermissionRoleUpdate .HasPermissionRoleDelete }}
+                            <th style="width: 30%; text-align: right;">操作</th>
+                            {{ end }}
+                        </tr>
+                    </thead>
+                    <tbody>
+        `;
+
+        allRoles.forEach(role => {
+            const permCount = role.permissions ? role.permissions.length : 0;
+            const isSuperAdmin = role.id === 'super_admin';
+            const isAdmin = role.id === 'admin';
+            const isUser = role.id === 'user';
+            const isGuest = role.id === 'guest';
+
+            html += `
+                <tr>
+                    <td>
+                        <strong>${role.name}</strong>
+                        ${isSuperAdmin ? '<span class="badge badge-danger ml-2">系统内置</span>' : ''}
+                    </td>
+                    <td><code>${role.id}</code></td>
+                    <td>
+                        <span class="badge badge-info">${permCount} 项权限</span>
+                    </td>
+            `;
+
+            if (hasRoleUpdatePerm || hasRoleDeletePerm) {
+                html += `<td class="text-right">`;
+
+                if (hasRoleUpdatePerm) {
+                    const disabledAttr = isSuperAdmin ? 'disabled title="系统角色不可修改"' : '';
+                    html += `
+                        <button class="btn btn-sm btn-primary mr-1" onclick="openPermissionModal('${role.id}')" ${disabledAttr}>
+                            <i class="fa fa-cog"></i> 配置
+                        </button>
+                    `;
+                }
+
+                if (hasRoleDeletePerm && !isSuperAdmin && !isAdmin && !isUser && !isGuest) {
+                    html += `
+                        <button class="btn btn-sm btn-danger" onclick="deleteRole('${role.id}', '${role.name}')">
+                            <i class="fa fa-trash"></i> 删除
+                        </button>
+                    `;
+                }
+
+                html += `</td>`;
+            }
+
+            html += `</tr>`;
+        });
+
+        html += `</tbody></table></div>`;
+        container.innerHTML = html;
+    }
+
+    function openPermissionModal(roleId) {
+        if (!hasRoleUpdatePerm) {
+            showToast('您没有权限修改角色配置', 'warning');
+            return;
+        }
+        currentEditingRoleId = roleId;
+        const role = allRoles.find(r => r.id === roleId);
+        if (!role) return;
+        tempPermissions = [...(role.permissions || [])];
+        document.getElementById('permissionModalLabel').innerText = `配置权限: ${role.name} (${role.id})`;
+        renderModalContent();
+        showPermissionModal();
+    }
+
+    window.toggleSelectAllPermissions = function (selectAll) {
+        const allChildren = document.querySelectorAll('input.child-checkbox');
+        allChildren.forEach(cb => {
+            if (cb.checked !== selectAll) {
+                cb.checked = selectAll;
+                handleChildChange(cb);
+            }
+        });
+        updateAllGroupHeaders();
+    };
+
+    function updateAllGroupHeaders() {
+        const groups = document.querySelectorAll('.perm-group-header');
+        groups.forEach(header => {
+            const groupId = header.querySelector('input[type="checkbox"]').id;
+            updateGroupCheckboxState(groupId);
+        });
+    }
+
+    function renderModalContent() {
+        const modalBody = document.getElementById('modalBody');
+        if (!modalBody) return;
+        const grouped = groupPermissionsForTable(allPermissions);
+        let html = '<div class="pl-2 pr-2">';
+
+        for (const [groupName, perms] of Object.entries(grouped)) {
+            if (perms.length === 0) continue;
+
+            const groupId = 'group-' + groupName.replace(/\s+/g, '-');
+            const checkedCount = perms.filter(p => tempPermissions.includes(p.id)).length;
+            const isAllChecked = checkedCount === perms.length && perms.length > 0;
+            const isIndeterminate = checkedCount > 0 && checkedCount < perms.length;
+
+            html += `
+                <div class="perm-group-header" onclick="toggleGroupCheck('${groupId}', event)">
+                    <div class="form-check m-0">
+                        <input class="form-check-input" type="checkbox" id="${groupId}" 
+                               ${isAllChecked ? 'checked' : ''} 
+                               data-indeterminate="${isIndeterminate}">
+                        <label class="select-all-label font-weight-bold" for="${groupId}">
+                            ${groupName}
+                        </label>
+                    </div>
+                    <small class="text-muted ml-auto">${checkedCount}/${perms.length} 已选</small>
+                </div>
+            `;
+
+            html += `<div class="pl-4 pb-2">`;
+
+            perms.forEach(perm => {
+                const isChecked = tempPermissions.includes(perm.id) ? 'checked' : '';
+                html += `
+                    <div class="perm-item">
+                        <div class="form-check m-0 w-100">
+                            <input class="form-check-input child-checkbox" type="checkbox" 
+                                   value="${perm.id}" 
+                                   id="perm-${perm.id}" 
+                                   data-group-id="${groupId}"
+                                   ${isChecked} 
+                                   onchange="handleChildChange(this)">
+                            <label class="form-check-label font-weight-bold w-100 d-flex justify-content-between" for="perm-${perm.id}">
+                                <span>${perm.name}</span>
+                                <span class="perm-desc">${perm.description || ''}</span>
+                            </label>
+                        </div>
+                    </div>
+                `;
+            });
+
+            html += `</div>`;
+        }
+
+        html += '</div>';
+        modalBody.innerHTML = html;
+
+        document.querySelectorAll('input[type="checkbox"][data-indeterminate="true"]').forEach(cb => {
+            cb.indeterminate = true;
+        });
+    }
+
+    window.handleChildChange = function (checkbox) {
+        const permId = checkbox.value;
+        const isChecked = checkbox.checked;
+        const groupId = checkbox.getAttribute('data-group-id');
+
+        if (isChecked) {
+            if (!tempPermissions.includes(permId)) {
+                tempPermissions.push(permId);
+            }
+        } else {
+            tempPermissions = tempPermissions.filter(id => id !== permId);
+        }
+        updateGroupCheckboxState(groupId);
+    };
+
+    window.toggleGroupCheck = function (groupId, event) {
+        if (event.target.type !== 'checkbox') {
+            const masterCb = document.getElementById(groupId);
+            masterCb.click();
+            return;
+        }
+
+        setTimeout(() => {
+            const masterCb = document.getElementById(groupId);
+            const isChecked = masterCb.checked;
+            const children = document.querySelectorAll(`input.child-checkbox[data-group-id="${groupId}"]`);
+
+            children.forEach(child => {
+                if (child.checked !== isChecked) {
+                    child.checked = isChecked;
+                    handleChildChange(child);
+                }
+            });
+            masterCb.indeterminate = false;
+        }, 10);
+    };
+
+    function updateGroupCheckboxState(groupId) {
+        const masterCb = document.getElementById(groupId);
+        if (!masterCb) return;
+
+        const children = document.querySelectorAll(`input.child-checkbox[data-group-id="${groupId}"]`);
+        const total = children.length;
+        let checkedCount = 0;
+
+        children.forEach(c => { if (c.checked) checkedCount++; });
+
+        if (checkedCount === 0) {
+            masterCb.checked = false;
+            masterCb.indeterminate = false;
+        } else if (checkedCount === total) {
+            masterCb.checked = true;
+            masterCb.indeterminate = false;
+        } else {
+            masterCb.checked = false;
+            masterCb.indeterminate = true;
+        }
+
+        const header = masterCb.closest('.perm-group-header');
+        if (header) {
+            const counter = header.querySelector('small');
+            if (counter) counter.innerText = `${checkedCount}/${total} 已选`;
+        }
+    }
+
+
+    window.saveCurrentRolePermissions = function () {
+        if (!currentEditingRoleId) return;
+        const btn = document.getElementById('savePermBtn');
+        if (!btn) return;
+        const originalHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> 保存中...';
+        fetch('/api/roles/permissions', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({
+                role_id: currentEditingRoleId,
+                permission_ids: tempPermissions
+            })
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    showToast('保存成功！', 'success');
+                    const roleIndex = allRoles.findIndex(r => r.id === currentEditingRoleId);
+                    if (roleIndex !== -1) {
+                        allRoles[roleIndex].permissions = [...tempPermissions];
+                    }
+                    renderRoleTable();
+                    hidePermissionModal();
+                } else {
+                    showToast('保存失败: ' + data.message, 'error');
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                showToast('网络错误，保存失败', 'error');
+            })
+            .finally(() => {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            });
+    };
+
+
+    window.deleteRole = function (roleId, roleName) {
+        if (!hasRoleDeletePerm) {
+            showToast('您没有权限删除角色', 'warning');
+            return;
+        }
+        if (!confirm(`确定要删除角色 "${roleName}" 吗？\n注意：关联该角色的用户可能会失去相应权限。`)) {
+            return;
+        }
+        fetch(`/api/roles/delete/${roleId}`, {
+            method: 'DELETE',
+            credentials: 'include'
+        })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    showToast('删除成功！', 'success');
+                    loadRoleList();
+                } else {
+                    showToast('删除失败: ' + data.message, 'error');
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                showToast('网络错误，删除失败', 'error');
+            });
+    }
+
+    function groupPermissionsForTable(perms) {
+        const groups = {
+            '系统管理': [],
+            '数据管理': [],
+            '文章管理': [],
+            '文件管理': [],
+            '用户管理': [],
+            '角色配置': [],
+            '其他': []
+        };
+        perms.forEach(p => {
+            if (p.id.startsWith('system:')) groups['系统管理'].push(p);           
+            else   if (p.id.startsWith('data:')) groups['数据管理'].push(p);
+            else if (p.id.startsWith('file:')) groups['文件管理'].push(p);
+            else if (p.id.startsWith('article:')) groups['文章管理'].push(p);
+            else if (p.id.startsWith('user:')) groups['用户管理'].push(p);
+            else if (p.id.startsWith('role:')) groups['角色配置'].push(p);
+            else groups['其他'].push(p);
+        });
+        for (const key in groups) { if (groups[key].length === 0) delete groups[key]; }
+        return groups;
+    }
+</script>
